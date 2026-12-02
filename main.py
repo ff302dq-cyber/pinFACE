@@ -253,6 +253,20 @@ class TiebiaoqingPlugin(Star):
             ):
                 self._schedule(event.bot, self_id, gid, mid, emoji_id, "跟贴")
 
+    @staticmethod
+    def _origin_message_id(event: AiocqhttpMessageEvent):
+        """消息合并插件会把几条消息合成一条新消息再交给模型，新消息没有 ID；
+        它把原消息 ID 存在 combined_message_ids 里，取最后一条（就是唤醒 bot 的那条）"""
+        mid = getattr(event.message_obj, "message_id", None)
+        if mid not in (None, "", 0, "0") and not str(mid).startswith("combined-"):
+            return mid
+        try:
+            ids = event.get_extra("combined_message_ids") or []
+        except Exception:
+            ids = []
+        ids = [i for i in ids if i not in (None, "", 0, "0")]
+        return ids[-1] if ids else None
+
     # ========= 管理员测试命令 =========
 
     @staticmethod
@@ -374,7 +388,9 @@ class TiebiaoqingPlugin(Star):
             return f"没有「{emoji}」这个表情，可以用：{_LLM_HINT_NAMES}。"
         if emoji_id in self.cfg.reserved:
             return f"「{emoji}」这个表情不能用，换一个，可以用：{_LLM_HINT_NAMES}。"
-        mid = getattr(event.message_obj, "message_id", None)
+        mid = self._origin_message_id(event)
+        if mid in (None, "", 0, "0"):
+            return "找不到要贴的那条消息，这次贴不了，直接正常回复就好。"
         ok = await self.sender.react(event.bot, str(event.get_self_id()), gid, mid, emoji_id)
         if not ok:
             return "这次没贴上，不用再试，直接正常回复就好。"
