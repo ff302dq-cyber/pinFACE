@@ -148,7 +148,7 @@
                     "max": 10,
                     "step": 1
                 },
-                "default": 3
+                "default": 2
             },
             "cd": {
                 "description": "冷却秒数",
