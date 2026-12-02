@@ -69,16 +69,16 @@ class ReactConfig:
             self.pool = clean(GENERIC_POOL)
 
         p = cfg.get("passerby", {}) or {}
-        self.passerby_prob = float(p.get("prob", 0.05) or 0)
-        self.passerby_max = max(1, int(p.get("max_bots", 2) or 1))
-        self.passerby_cd = float(p.get("cd", 30) or 0)
+        self.passerby_prob = float(p.get("prob", 0.21) or 0)
+        self.passerby_max = max(1, int(p.get("max_bots", 3) or 1))
+        self.passerby_cd = float(p.get("cd", 14) or 0)
         self.llm_ratio = float(p.get("llm_ratio", 0.5) or 0)
         self.llm_provider_id = str(p.get("llm_provider_id", "") or "").strip()
-        self.llm_bill_sender = bool(p.get("llm_bill_sender", False))
+        self.llm_bill_sender = bool(p.get("llm_bill_sender", True))
         self.llm_template = str(p.get("llm_template", "") or "")
 
         f = cfg.get("follow", {}) or {}
-        self.follow_prob = float(f.get("prob", 0.3) or 0)
+        self.follow_prob = float(f.get("prob", 0.1) or 0)
         self.follow_max = max(1, int(f.get("max_bots", 2) or 1))
 
         self.llm_tool_enabled = bool((cfg.get("llm_tool", {}) or {}).get("enabled", True))
