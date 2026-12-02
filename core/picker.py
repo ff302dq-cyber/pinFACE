@@ -54,3 +54,32 @@ def chosen(
     quota = 1 + int(hash_unit(f"{seed}|quota") * max(1, max_bots))
     order = sorted(roster, key=lambda qq: hash_unit(f"{seed}|{qq}"))
     return order.index(self_id) < quota
+
+
+def decide(
+    seed: str,
+    self_id: str,
+    peers: set[str],
+    prob: float,
+    max_bots: int,
+) -> tuple[bool, str]:
+    """和 chosen 一样的判断，额外返回原因，方便排查"""
+    if prob <= 0:
+        return False, "概率为 0"
+    others = peers - {self_id}
+    if not others:
+        roll = random.random()
+        if roll < prob:
+            return True, f"单bot模式 骰子{roll:.2f}<{prob}"
+        return False, f"单bot模式 骰子{roll:.2f}≥{prob}"
+    roster = peers | {self_id}
+    roll = hash_unit(seed)
+    if roll >= prob:
+        return False, f"共享骰子{roll:.2f}≥{prob}"
+    quota = 1 + int(hash_unit(f"{seed}|quota") * max(1, max_bots))
+    order = sorted(roster, key=lambda qq: hash_unit(f"{seed}|{qq}"))
+    rank = order.index(self_id)
+    head = "、".join(order[:quota])
+    if rank < quota:
+        return True, f"排第{rank + 1}/{len(order)}，名额{quota}"
+    return False, f"排第{rank + 1}/{len(order)}，名额{quota}（轮到 {head}）"

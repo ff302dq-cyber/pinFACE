@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+from collections import deque
 import random
 import time
 
@@ -14,7 +15,7 @@ from astrbot.core.platform.sources.aiocqhttp.aiocqhttp_message_event import (
 from .core.config import ReactConfig
 from .core.emoji import name_of, pick, resolve
 from .core.llm_pick import LLMPicker
-from .core.picker import chosen
+from .core.picker import chosen, decide
 from .core.sender import ReactSender
 
 # 时间桶：各 bot 收到同一条消息/通知的时间可能有零点几秒差异
@@ -34,6 +35,9 @@ class TiebiaoqingPlugin(Star):
         self.picker = LLMPicker(context, self.cfg)
         self._last_passerby: dict[tuple[str, str], float] = {}
         self._tasks: set[asyncio.Task] = set()
+        # 排查用：最近几条消息的路过贴判断
+        self._trace: deque = deque(maxlen=12)
+        self._seen = 0
 
     async def terminate(self):
         for task in list(self._tasks):
@@ -89,8 +93,10 @@ class TiebiaoqingPlugin(Star):
 
     # ========= 事件入口 =========
 
+    # 优先级要高：消息合并插件会把普通群消息先缓存再 stop_event，排在它后面就永远收不到。
+    # 本插件只看不拦，不会 stop 普通消息，排在前面不影响其他插件。
     @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
-    @filter.event_message_type(filter.EventMessageType.ALL)
+    @filter.event_message_type(filter.EventMessageType.ALL, priority=100000)
     async def on_event(self, event: AiocqhttpMessageEvent):
         if not self.cfg.enabled:
             return
@@ -106,42 +112,55 @@ class TiebiaoqingPlugin(Star):
 
     # ----- 普通群消息：路过贴 -----
 
+    def _note(self, text: str, reason: str):
+        snippet = (text or "[非文字]").replace("\n", " ")[:12]
+        self._trace.append((time.strftime("%H:%M:%S"), snippet, reason))
+        if self.cfg.debug_log:
+            logger.info(f"[贴表情][排查] 「{snippet}」→ {reason}")
+
     def _on_group_message(self, event: AiocqhttpMessageEvent):
         gid = str(event.get_group_id() or "")
-        if not gid or not self.cfg.group_allowed(gid):
+        if not gid:
             return
+        self._seen += 1
+        text = self._plain_text(event)
+        if not self.cfg.group_allowed(gid):
+            return self._note(text, "不在生效群")
 
         self_id = str(event.get_self_id())
         sender = str(event.get_sender_id())
         # 所有消息都算：群友、其他 bot、唤醒本 bot 的、本 bot 自己发的
         if sender in self.cfg.ignore_ids:
-            return
+            return self._note(text, "发送人在不贴名单")
         if self.cfg.in_quiet_hours():
-            return
+            return self._note(text, "安静时段")
         if self.cfg.skip_wake and getattr(event, "is_at_or_wake_command", False):
-            return
+            return self._note(text, "唤醒本bot的消息，已设置跳过")
 
         mid = getattr(event.message_obj, "message_id", None)
-        if mid in (None, "", 0, "0") or self.sender.already(self_id, mid):
-            return
-
-        text = self._plain_text(event)
+        if mid in (None, "", 0, "0"):
+            return self._note(text, "拿不到消息ID")
+        if self.sender.already(self_id, mid):
+            return self._note(text, "这条已经贴过")
 
         # 路过贴：全群共享骰子决定贴不贴、谁来贴
         key = (self_id, gid)
         if not self._cd_ok(self._last_passerby, key, self.cfg.passerby_cd):
-            return
+            left = self.cfg.passerby_cd - (time.monotonic() - self._last_passerby[key])
+            return self._note(text, f"冷却中，还剩{left:.0f}秒")
         digest = hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
         seed = f"msg|{gid}|{sender}|{self._event_time(event) // _TIME_BUCKET}|{digest}"
-        if not chosen(
+        ok, reason = decide(
             seed,
             self_id,
             self.cfg.peer_ids,
             self.cfg.passerby_prob,
             self.cfg.passerby_max,
-        ):
-            return
+        )
+        if not ok:
+            return self._note(text, "没轮到：" + reason)
         self._last_passerby[key] = time.monotonic()
+        self._note(text, "选中：" + reason)
 
         # 选中后：一部分交给模型读内容挑表情，其余随机
         if text and random.random() < self.cfg.llm_ratio:
@@ -250,6 +269,28 @@ class TiebiaoqingPlugin(Star):
         if text.startswith(cmd):
             text = text[len(cmd):]
         return text.split()
+
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    @filter.command("贴表情状态")
+    async def cmd_react_status(self, event: AiocqhttpMessageEvent):
+        """贴表情状态：看这个 bot 的关键配置，以及最近几条消息为什么贴/没贴"""
+        event.stop_event()
+        c = self.cfg
+        self_id = str(event.get_self_id())
+        peers = c.peer_ids
+        lines = [
+            f"【{c.character}】QQ {self_id}",
+            f"总开关：{'开' if c.enabled else '关'}　路过贴概率：{c.passerby_prob}　最多几个bot：{c.passerby_max}",
+            f"冷却：{c.passerby_cd:.0f}秒　模型比例：{c.llm_ratio}　跳过唤醒消息：{'是' if c.skip_wake else '否'}",
+            f"同伴名单：{len(peers)} 个" + ("（单bot模式）" if not (peers - {self_id}) else "")
+            + ("" if not peers or self_id in peers else "　⚠ 名单里没有自己"),
+            f"表情池：{len(c.pool)} 个　生效群：{'全部' if not c.groups else '、'.join(sorted(c.groups))}",
+            f"启动以来收到群消息：{self._seen} 条",
+            "最近的判断：" if self._trace else "最近的判断：还没有（插件一条群消息都没收到的话，先查 AstrBot 是否把普通消息转给了插件）",
+        ]
+        for t, snippet, reason in list(self._trace)[-8:]:
+            lines.append(f"{t}「{snippet}」{reason}")
+        yield event.plain_result("\n".join(lines))
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @filter.command("贴表情测试")

@@ -4,7 +4,7 @@ desc: 给群消息贴表情回应：路过贴、点名贴、跟贴、LLM主动�
 help: 见 README
 version: v1.0
 author: 菌菌自用
-repo: "https://github.com/ff302dq-cyber/pinFACE"
+repo: ""
 support_platforms:
   - aiocqhttp
 astrbot_version: ">=4.13.0"

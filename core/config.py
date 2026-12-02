@@ -40,6 +40,7 @@ class ReactConfig:
     def __init__(self, cfg: dict):
         self.raw = cfg
         self.enabled: bool = bool(cfg.get("enabled", True))
+        self.debug_log: bool = bool(cfg.get("debug_log", False))
         self.character: str = str(cfg.get("character", "自定义") or "自定义")
         self.groups: set[str] = _id_set(cfg.get("groups"))
         self.peer_ids: set[str] = _id_set(cfg.get("peer_ids"))
