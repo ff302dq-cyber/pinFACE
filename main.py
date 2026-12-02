@@ -13,13 +13,17 @@ from astrbot.core.platform.sources.aiocqhttp.aiocqhttp_message_event import (
 
 from .core.config import ReactConfig
 from .core.emoji import name_of, pick, resolve
+from .core.llm_pick import LLMPicker
 from .core.picker import chosen
 from .core.sender import ReactSender
 
 # 时间桶：各 bot 收到同一条消息/通知的时间可能有零点几秒差异
 _TIME_BUCKET = 10
 # 给 LLM 看的常用表情名
-_LLM_HINT_NAMES = "赞、爱心、玫瑰、笑哭、doge、托腮、暗中观察、吃瓜、抱拳、OK、鼓掌、比心、捂脸、委屈、喵喵、太阳、月亮"
+_LLM_HINT_NAMES = (
+    "赞、爱心、玫瑰、笑哭、doge、托腮、暗中观察、吃瓜、抱拳、OK、鼓掌、比心、捂脸、委屈、喵喵、"
+    "太阳、月亮、666、贴贴、打call、裂开、偷感、摸鱼、我酸了、收到、敬礼、🔥、✨、🍞、🎉"
+)
 
 
 class TiebiaoqingPlugin(Star):
@@ -27,8 +31,8 @@ class TiebiaoqingPlugin(Star):
         super().__init__(context)
         self.cfg = ReactConfig(config)
         self.sender = ReactSender()
+        self.picker = LLMPicker(context, self.cfg)
         self._last_passerby: dict[tuple[str, str], float] = {}
-        self._last_name: dict[tuple[str, str], float] = {}
         self._tasks: set[asyncio.Task] = set()
 
     async def terminate(self):
@@ -100,7 +104,7 @@ class TiebiaoqingPlugin(Star):
 
         self._on_group_message(event)
 
-    # ----- 普通群消息：点名贴 / 路过贴 -----
+    # ----- 普通群消息：路过贴 -----
 
     def _on_group_message(self, event: AiocqhttpMessageEvent):
         gid = str(event.get_group_id() or "")
@@ -109,13 +113,11 @@ class TiebiaoqingPlugin(Star):
 
         self_id = str(event.get_self_id())
         sender = str(event.get_sender_id())
-        if sender == self_id or sender in self.cfg.ignore_ids:
-            return
-        if sender in self.cfg.peer_ids and not self.cfg.react_to_peers:
+        # 所有消息都算：群友、其他 bot、唤醒本 bot 的、本 bot 自己发的
+        if sender in self.cfg.ignore_ids:
             return
         if self.cfg.in_quiet_hours():
             return
-        # 唤醒本 bot 的消息交给正常回复（以及 bill 的欠费提示），不再路过贴/点名贴
         if self.cfg.skip_wake and getattr(event, "is_at_or_wake_command", False):
             return
 
@@ -124,18 +126,6 @@ class TiebiaoqingPlugin(Star):
             return
 
         text = self._plain_text(event)
-
-        # 点名贴：只看自己的名字，各 bot 独立判断
-        if self.cfg.hit_name(text):
-            key = (self_id, gid)
-            if self._cd_ok(self._last_name, key, self.cfg.name_cd) and (
-                random.random() < self.cfg.name_prob
-            ):
-                emoji_id = pick(self.cfg.pool)
-                if emoji_id:
-                    self._last_name[key] = time.monotonic()
-                    self._schedule(event.bot, self_id, gid, mid, emoji_id, "点名贴")
-            return
 
         # 路过贴：全群共享骰子决定贴不贴、谁来贴
         key = (self_id, gid)
@@ -149,13 +139,48 @@ class TiebiaoqingPlugin(Star):
             self.cfg.peer_ids,
             self.cfg.passerby_prob,
             self.cfg.passerby_max,
-            exclude={sender},
         ):
+            return
+        self._last_passerby[key] = time.monotonic()
+
+        # 选中后：一部分交给模型读内容挑表情，其余随机
+        if text and random.random() < self.cfg.llm_ratio:
+            self._schedule_llm(event, self_id, gid, mid, text)
             return
         emoji_id = pick(self.cfg.pool)
         if emoji_id:
-            self._last_passerby[key] = time.monotonic()
-            self._schedule(event.bot, self_id, gid, mid, emoji_id, "路过贴")
+            self._schedule(event.bot, self_id, gid, mid, emoji_id, "路过贴·随机")
+
+    def _schedule_llm(self, event, self_id: str, gid: str, mid, text: str):
+        delay = random.uniform(self.cfg.delay_min, self.cfg.delay_max)
+        pool_ids = [eid for eid, _ in self.cfg.pool]
+        sender_name = ""
+        try:
+            sender_name = str(event.get_sender_name() or "")
+        except Exception:
+            pass
+        if str(event.get_sender_id()) == self_id:
+            sender_name = "你自己"
+
+        async def run():
+            try:
+                started = time.monotonic()
+                emoji_id = await self.picker.pick(event, text, sender_name, pool_ids)
+                how = "路过贴·模型"
+                if emoji_id is None or emoji_id in self.cfg.reserved:
+                    emoji_id, how = pick(self.cfg.pool), "路过贴·模型失败改随机"
+                # 模型本身就要花时间，只补足剩下的延迟
+                await asyncio.sleep(max(0.0, delay - (time.monotonic() - started)))
+                if emoji_id and await self.sender.react(event.bot, self_id, gid, mid, emoji_id):
+                    logger.info(f"[贴表情] {how}：群 {gid} 贴了「{name_of(emoji_id)}」")
+            except asyncio.CancelledError:
+                pass
+            except Exception as e:
+                logger.warning(f"[贴表情] 模型路过贴失败: {e}")
+
+        task = asyncio.create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     # ----- 别人贴了表情：跟贴 -----
 
@@ -296,7 +321,7 @@ class TiebiaoqingPlugin(Star):
         """
         给用户刚发的这条消息贴一个表情回应（就像在 QQ 里长按消息贴表情）。适合想表达态度但不必多说的时候，也可以贴完再正常回复。
         Args:
-            emoji(string): 表情名字，例如 赞、爱心、玫瑰、笑哭、doge、托腮、暗中观察、吃瓜、抱拳、OK、鼓掌、比心、捂脸、委屈、喵喵、太阳、月亮；也可以直接给一个 emoji 字符
+            emoji(string): 表情名字，例如 赞、爱心、玫瑰、笑哭、doge、托腮、暗中观察、吃瓜、抱拳、OK、鼓掌、比心、捂脸、委屈、喵喵、太阳、月亮、666、贴贴、打call、裂开、偷感、摸鱼、我酸了；也可以直接给一个 emoji 字符，如 🔥 ✨ 🍞 🎉
         """
         if not self.cfg.enabled or not self.cfg.llm_tool_enabled:
             return "现在不能贴表情。"

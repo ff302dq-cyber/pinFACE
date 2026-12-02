@@ -44,7 +44,6 @@ class ReactConfig:
         self.groups: set[str] = _id_set(cfg.get("groups"))
         self.peer_ids: set[str] = _id_set(cfg.get("peer_ids"))
         self.ignore_ids: set[str] = _id_set(cfg.get("ignore_ids"))
-        self.react_to_peers: bool = bool(cfg.get("react_to_peers", False))
         self.delay_min: float = max(0.0, float(cfg.get("delay_min", 1.0) or 0))
         self.delay_max: float = max(self.delay_min, float(cfg.get("delay_max", 6.0) or 0))
         self.quiet = self._parse_quiet(str(cfg.get("quiet_hours", "") or ""))
@@ -53,7 +52,7 @@ class ReactConfig:
         self.reserved: set[str] = {
             eid for eid, _ in parse_pool(cfg.get("reserved_emojis", ["可怜"]))
         }
-        self.skip_wake: bool = bool(cfg.get("skip_wake_msgs", True))
+        self.skip_wake: bool = bool(cfg.get("skip_wake_msgs", False))
 
         # 表情池：自定义 > 角色预设 > 通用，并剔除保留表情
         def clean(items):
@@ -72,20 +71,10 @@ class ReactConfig:
         self.passerby_prob = float(p.get("prob", 0.05) or 0)
         self.passerby_max = max(1, int(p.get("max_bots", 2) or 1))
         self.passerby_cd = float(p.get("cd", 30) or 0)
-
-        n = cfg.get("name_call", {}) or {}
-        self.name_prob = float(n.get("prob", 0.5) or 0)
-        self.name_cd = float(n.get("cd", 10) or 0)
-        names_table = _parse_table(n.get("name_table"))
-        names = list(names_table.get(self.character, []))
-        names += [str(x).strip() for x in n.get("extra_names", []) or [] if str(x).strip()]
-        # 长名字优先匹配，排除词也按长度排
-        self.names = sorted(set(names), key=len, reverse=True)
-        self.exclude_words = sorted(
-            {str(x).strip() for x in n.get("exclude_words", []) or [] if str(x).strip()},
-            key=len,
-            reverse=True,
-        )
+        self.llm_ratio = float(p.get("llm_ratio", 0.5) or 0)
+        self.llm_provider_id = str(p.get("llm_provider_id", "") or "").strip()
+        self.llm_bill_sender = bool(p.get("llm_bill_sender", False))
+        self.llm_template = str(p.get("llm_template", "") or "")
 
         f = cfg.get("follow", {}) or {}
         self.follow_prob = float(f.get("prob", 0.3) or 0)
@@ -94,7 +83,7 @@ class ReactConfig:
         self.llm_tool_enabled = bool((cfg.get("llm_tool", {}) or {}).get("enabled", True))
 
         logger.info(
-            f"[贴表情] 角色={self.character} 点名词={self.names} "
+            f"[贴表情] 角色={self.character} "
             f"表情池={len(self.pool)}个 同伴bot={len(self.peer_ids)}个"
         )
 
@@ -126,10 +115,3 @@ class ReactConfig:
 
     def group_allowed(self, group_id: str) -> bool:
         return not self.groups or group_id in self.groups
-
-    def hit_name(self, text: str) -> bool:
-        if not self.names or not text:
-            return False
-        for word in self.exclude_words:
-            text = text.replace(word, " ")
-        return any(name in text for name in self.names)
