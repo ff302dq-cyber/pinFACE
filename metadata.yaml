@@ -1,0 +1,10 @@
+name: astrbot_plugin_tiebiaoqing
+display_name: 贴小表情
+desc: 给群消息贴表情回应：路过贴、点名贴、跟贴、LLM主动贴，多bot同群自动协调不扎堆
+help: 见 README
+version: v1.0
+author: 菌菌自用
+repo: ""
+support_platforms:
+  - aiocqhttp
+astrbot_version: ">=4.13.0"

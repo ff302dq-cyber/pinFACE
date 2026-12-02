@@ -1,0 +1,284 @@
+{
+    "enabled": {
+        "description": "总开关",
+        "type": "bool",
+        "default": true
+    },
+    "character": {
+        "description": "我是谁",
+        "type": "string",
+        "options": [
+            "自定义",
+            "甲木",
+            "乙木",
+            "丙火",
+            "丁火",
+            "戊土",
+            "己土",
+            "庚金",
+            "辛金",
+            "壬水",
+            "癸水"
+        ],
+        "hint": "选这个bot扮演的角色。决定点名贴认哪些名字、默认用哪套表情池。选「自定义」就只认「额外点名词」, 表情池用自定义或通用池",
+        "default": "自定义"
+    },
+    "peer_ids": {
+        "description": "同伴bot名单",
+        "type": "list",
+        "hint": "同群里装了本插件的bot的QQ号(每个bot填同一份, 含自己也行)。填了之后, 路过贴和跟贴由全群bot共同决定谁来贴, 每条消息最多贴几个可控; 不填的话每个bot各自掷骰子, 多bot同群会扎堆",
+        "default": []
+    },
+    "ignore_ids": {
+        "description": "不贴名单",
+        "type": "list",
+        "hint": "这些QQ号发的消息不贴, 他们贴的表情也不跟",
+        "default": []
+    },
+    "reserved_emojis": {
+        "description": "保留表情",
+        "type": "list",
+        "hint": "这些表情留给别的插件当信号用(比如 bill 欠费时贴「可怜」), 本插件在任何情况下都不会贴, 也不会跟贴。写法同表情池",
+        "default": [
+            "可怜"
+        ]
+    },
+    "skip_wake_msgs": {
+        "description": "不给唤醒消息贴",
+        "type": "bool",
+        "hint": "开启时(默认), @本bot或唤醒本bot的消息不做路过贴和点名贴, 交给正常回复处理, 也避免和 bill 欠费时贴的表情挤在同一条消息上。LLM 主动贴不受影响",
+        "default": true
+    },
+    "react_to_peers": {
+        "description": "给同伴bot的消息贴表情",
+        "type": "bool",
+        "hint": "关闭时(默认)bot之间不互相路过贴、点名贴",
+        "default": false
+    },
+    "groups": {
+        "description": "生效群",
+        "type": "list",
+        "hint": "只在这些群贴表情, 留空表示所有群",
+        "default": []
+    },
+    "delay_min": {
+        "description": "最短延迟秒数",
+        "type": "float",
+        "hint": "决定贴之后随机等一会再贴, 显得更像真人",
+        "slider": {
+            "min": 0,
+            "max": 10,
+            "step": 0.5
+        },
+        "default": 1.0
+    },
+    "delay_max": {
+        "description": "最长延迟秒数",
+        "type": "float",
+        "hint": "",
+        "slider": {
+            "min": 0,
+            "max": 30,
+            "step": 0.5
+        },
+        "default": 6.0
+    },
+    "quiet_hours": {
+        "description": "安静时段",
+        "type": "string",
+        "hint": "这段时间完全不贴, 格式如 02:00-08:00, 支持跨午夜, 留空不启用。按服务器本地时间",
+        "default": ""
+    },
+    "emoji_pool": {
+        "description": "自定义表情池",
+        "type": "list",
+        "hint": "填了就覆盖角色预设。每行一个: 表情名(如 赞、doge、托腮)、QQ表情数字ID、或emoji字符(如 🔥, 只能用QQ贴表情面板里有的那几十个); 后面加 *数字 表示权重, 如 赞*3",
+        "default": []
+    },
+    "pool_table": {
+        "description": "角色表情预设",
+        "type": "list",
+        "hint": "格式: 角色=表情,表情*权重,... 「我是谁」选了哪个角色就用哪一行。没填自定义表情池时生效",
+        "default": [
+            "甲木=赞*2,抱拳,OK,微笑,鼓掌,奋斗",
+            "乙木=玫瑰,托腮*2,可爱,比心,茶,害羞",
+            "丙火=太阳*2,憨笑,庆祝,喝彩,赞,火",
+            "丁火=月亮*2,暗中观察,托腮,茶,闪光",
+            "戊土=抱拳*2,敬礼,赞,OK,酷,奋斗",
+            "己土=爱心*2,拥抱,蛋糕,西瓜,可爱,期待",
+            "庚金=敬礼*2,抱拳,OK,面无表情,酷",
+            "辛金=doge*2,坏笑,我酸了,问号脸,吃瓜,呵呵哒",
+            "壬水=摸鱼*2,doge,吃瓜,笑哭,挥手,酷",
+            "癸水=暗中观察*2,喵喵,委屈,害羞,棒棒糖,捂脸"
+        ]
+    },
+    "passerby": {
+        "description": "路过贴",
+        "type": "object",
+        "hint": "群里有人说话时, 随机给消息贴个表情, 像在潜水看热闹",
+        "items": {
+            "prob": {
+                "description": "全群贴表情概率",
+                "type": "float",
+                "hint": "每条消息被bot贴表情的概率(填了同伴名单时全群一起算, 不随bot数量膨胀)",
+                "slider": {
+                    "min": 0,
+                    "max": 1,
+                    "step": 0.01
+                },
+                "default": 0.05
+            },
+            "max_bots": {
+                "description": "每条消息最多几个bot贴",
+                "type": "int",
+                "hint": "实际人数在 1 ~ 这个数之间随机, 全群一致",
+                "slider": {
+                    "min": 1,
+                    "max": 10,
+                    "step": 1
+                },
+                "default": 2
+            },
+            "cd": {
+                "description": "冷却秒数",
+                "type": "int",
+                "hint": "同一个bot在同一个群里两次路过贴的最短间隔",
+                "slider": {
+                    "min": 0,
+                    "max": 600,
+                    "step": 5
+                },
+                "default": 30
+            }
+        }
+    },
+    "name_call": {
+        "description": "点名贴",
+        "type": "object",
+        "hint": "消息里提到这个bot的名字或昵称时, 按概率贴个表情",
+        "items": {
+            "prob": {
+                "description": "触发概率",
+                "type": "float",
+                "hint": "被点名时贴表情的概率",
+                "slider": {
+                    "min": 0,
+                    "max": 1,
+                    "step": 0.05
+                },
+                "default": 0.5
+            },
+            "cd": {
+                "description": "冷却秒数",
+                "type": "int",
+                "hint": "同一个群里两次点名贴的最短间隔",
+                "slider": {
+                    "min": 0,
+                    "max": 600,
+                    "step": 5
+                },
+                "default": 10
+            },
+            "name_table": {
+                "description": "角色名字表",
+                "type": "list",
+                "hint": "格式: 角色=名字,昵称,... 「我是谁」选了哪个角色就认哪一行的名字",
+                "default": [
+                    "甲木=甲,甲木,老甲,牢甲,甲哥哥",
+                    "乙木=乙,乙木,小乙",
+                    "丙火=丙,丙火,小丙,小饼,饼饼",
+                    "丁火=丁,丁火,小丁",
+                    "戊土=戊,戊土,老戊,劳务,戊姐",
+                    "己土=己,己土,小己,小极兔",
+                    "庚金=庚,庚金,老庚,牢庚",
+                    "辛金=辛,辛金,老辛,牢辛",
+                    "壬水=壬,壬水,老壬,牢壬",
+                    "癸水=癸,癸水,小癸"
+                ]
+            },
+            "extra_names": {
+                "description": "额外点名词",
+                "type": "list",
+                "hint": "除了名字表以外还想认的叫法",
+                "default": []
+            },
+            "exclude_words": {
+                "description": "排除词",
+                "type": "list",
+                "hint": "单字名容易误伤(比如「自己」里的己、「辛苦」里的辛), 这些词出现时先去掉再判断",
+                "default": [
+                    "自己",
+                    "知己",
+                    "异己",
+                    "一己",
+                    "己方",
+                    "利己",
+                    "克己",
+                    "舍己",
+                    "辛苦",
+                    "艰辛",
+                    "辛辣",
+                    "辛酸",
+                    "辛勤",
+                    "乙女",
+                    "乙方",
+                    "甲方",
+                    "指甲",
+                    "盔甲",
+                    "马甲",
+                    "装甲",
+                    "铠甲",
+                    "甲板",
+                    "甲醛",
+                    "丁点",
+                    "一丁",
+                    "园丁",
+                    "补丁",
+                    "丁香",
+                    "丙方"
+                ]
+            }
+        }
+    },
+    "follow": {
+        "description": "跟贴",
+        "type": "object",
+        "hint": "有人给消息贴了表情, bot跟着贴同一个。注意: 不少协议端只上报贴在bot自己消息上的表情, 这种情况下只有被贴的那个bot能看到并跟贴",
+        "items": {
+            "prob": {
+                "description": "跟贴概率",
+                "type": "float",
+                "hint": "有人贴表情时, 有bot跟贴的概率(填了同伴名单时全群一起算)",
+                "slider": {
+                    "min": 0,
+                    "max": 1,
+                    "step": 0.05
+                },
+                "default": 0.3
+            },
+            "max_bots": {
+                "description": "每次最多几个bot跟",
+                "type": "int",
+                "hint": "实际人数在 1 ~ 这个数之间随机",
+                "slider": {
+                    "min": 1,
+                    "max": 10,
+                    "step": 1
+                },
+                "default": 2
+            }
+        }
+    },
+    "llm_tool": {
+        "description": "LLM 主动贴表情",
+        "type": "object",
+        "items": {
+            "enabled": {
+                "description": "开启",
+                "type": "bool",
+                "hint": "给模型一个 react_emoji 工具, 让角色自己决定要不要给对方的消息贴表情。不额外调用模型",
+                "default": true
+            }
+        }
+    }
+}
