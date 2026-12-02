@@ -2,7 +2,7 @@ name: astrbot_plugin_tiebiaoqing
 display_name: 贴小表情
 desc: 给群消息贴表情回应：路过贴（一部分由模型读内容挑表情）、跟贴、LLM主动贴，多bot同群自动协调不扎堆
 help: 见 README
-version: v1.1
+version: v3.1
 author: 菌菌自用
 repo: https://github.com/ff302dq-cyber/pinFACE
 support_platforms:
